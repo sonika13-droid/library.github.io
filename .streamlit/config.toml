@@ -1,16 +1,22 @@
 [server]
 address = "127.0.0.1"
 headless = true
+
 [browser]
 gatherUsageStats = false
+
 [theme]
-primaryColor = "#7261db"
 baseRadius = "large"
+buttonRadius = "medium"
+
 [theme.light]
-backgroundColor = "#f6f6fb"
+primaryColor = "#5945bd"
+backgroundColor = "#f7f7fb"
 secondaryBackgroundColor = "#ffffff"
-textColor = "#202142"
+textColor = "#22203f"
+
 [theme.dark]
+primaryColor = "#aa99ff"
 backgroundColor = "#121324"
-secondaryBackgroundColor = "#20223a"
-textColor = "#eeeefa"
+secondaryBackgroundColor = "#1e2038"
+textColor = "#f1efff"

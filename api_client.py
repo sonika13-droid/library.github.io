@@ -1,47 +1,74 @@
-"""Loopback-only HTTP transport and short-lived read cache."""
+"""The Streamlit client only talks to the local API."""
 import logging
+
 import httpx
 import streamlit as st
 
 BASE = "http://127.0.0.1:8000"
 
 
-def request(method: str, path: str, **kwargs) -> httpx.Response:
-    """Translate API errors into actionable messages without exposing raw traces."""
-    try:
-        response = httpx.request(method, BASE + path, timeout=10, trust_env=False, **kwargs)
-        response.raise_for_status()
-        return response
-    except httpx.HTTPStatusError as exc:
-        if exc.response.status_code < 500:
-            detail = exc.response.json()["detail"]
-            if isinstance(detail, list):
-                detail = " · ".join(f"{e['loc'][-1]} — {e['msg']}" for e in detail)
-            st.error(str(detail))
-            st.stop()
-        logging.warning("API returned %s", exc.response.status_code)
-    except httpx.HTTPError as exc:
-        logging.warning("API unavailable: %s", type(exc).__name__)
-    st.sidebar.error("API offline")
-    st.error("Cannot reach the library. Check FastAPI on port 8000, then try again.")
+def call(method: str, path: str, **kwargs) -> httpx.Response:
+    """Keep the exception boundary outside cached functions."""
+    response = httpx.request(method, BASE + path, timeout=kwargs.pop("timeout", 20), trust_env=False, **kwargs)
+    return response.raise_for_status()
+
+
+def report(exc: httpx.HTTPError) -> None:
+    """Display validation errors in the current page or dialog."""
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500:
+        detail = exc.response.json().get("detail", "Check the supplied values.")
+        if isinstance(detail, list):
+            detail = " · ".join(f"{e['loc'][-1]} — {e['msg']}" for e in detail)
+        if isinstance(detail, dict):
+            detail = detail.get("message", "Check the supplied values.")
+        st.error(str(detail))
+        st.stop()
+    logging.warning("Library API failed: %s", type(exc).__name__)
+    st.error("The library service is unavailable. Check FastAPI on port 8000 and retry.")
     if st.button("Retry"):
         read.clear()
         st.rerun()
     st.stop()
 
 
-@st.cache_data(ttl=12, show_spinner=False, max_entries=128)
+def request(method: str, path: str, **kwargs) -> httpx.Response:
+    try:
+        return call(method, path, **kwargs)
+    except httpx.HTTPError as exc:
+        report(exc)
+
+
+@st.cache_data(ttl=12, max_entries=128, show_spinner=False)
 def read(path: str, params: dict) -> tuple:
-    """Cache data, not connections or error responses."""
-    r = request("GET", path, params=params)
-    return (r.content if path.endswith("/export") else r.json(),
-            int(r.headers.get("X-Total-Count", 0)))
+    response = call("GET", path, params=params)
+    binary = path.endswith(("/export", ".csv"))
+    return (response.content if binary else response.json(),
+            int(response.headers.get("X-Total-Count", 0)))
 
 
-def write(method: str, path: str, payload: dict, message: str) -> None:
-    """Refresh all pages, charts and downloads after a successful mutation."""
-    request(method, path, json=payload)
+def page(path: str, **params) -> tuple:
+    try:
+        return read(path, params)
+    except httpx.HTTPError as exc:
+        report(exc)
+
+
+def get(path: str, **params):
+    return page(path, **params)[0]
+
+
+def write(method: str, path: str, payload: dict | None, message: str, **kwargs) -> None:
+    """Refresh every dependent view after a confirmed write."""
+    if payload is not None:
+        kwargs["json"] = payload
+    response = request(method, path, **kwargs)
+    body = response.json() if response.content else {}
+    warning = body.get("warning") if isinstance(body, dict) else None
     read.clear()
-    st.session_state.notice = message
-    st.session_state.revision += 1
+    state = st.session_state
+    state.notice = message
+    state.warning = warning
+    state.revision += 1
+    for key in ("sql_result", "snapshot", "pending_loan", "jump", "csv_preview"):
+        state.pop(key, None)
     st.rerun()
