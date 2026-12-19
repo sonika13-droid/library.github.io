@@ -80,44 +80,51 @@ def read(issue_id: int) -> dict:
 def save(issue: Issue, uid: int | None = None) -> dict:
     """Keep optional metadata when legacy clients update only four fields."""
     with session(True) as db:
-        old = fetch(db, uid) if uid is not None else {}
-        data = issue.model_dump(mode="json")
-        for field in ("student_id", "book_id", "manual", "due_date", "fine_paid"):
-            if field in old and field not in issue.model_fields_set:
-                if field != "due_date" or old["issue_date"] == data["issue_date"]:
-                    data[field] = old[field]
-        data["due_date"] = data["due_date"] or str(issue.issue_date + timedelta(days=DAYS))
-        if issue.status == "Overdue":
-            data["manual"] = True
-        for column, field in (("student_id","student_name"),("book_id","book_title")):
-            if old and column not in issue.model_fields_set and data[field] != old[field]:
-                data[column] = None
-        link(db,data,old)
-        warning = allocate(db,old,data)
-        data["return_date"] = None
-        if issue.status == "Returned":
-            data["return_date"] = old.get("return_date") if old.get("status") == "Returned" else now()
-            data["fine_amount"] = (old["fine_amount"] if old.get("status")=="Returned"
-                                   else enrich(dict(old))["fine_amount"] if old else 0)
-        else:
-            data["fine_amount"] = enrich(dict(data))["fine_amount"]
-        if uid is None:
-            uid = db.execute("""INSERT INTO issues
-                (student_name,student_id,book_title,book_id,issue_date,due_date,status,manual,return_date,fine_amount,fine_paid)
-                VALUES (:student_name,:student_id,:book_title,:book_id,:issue_date,:due_date,
-                        :status,:manual,:return_date,:fine_amount,:fine_paid)""", data).lastrowid
-            audit(db, "issues", uid, "create", book_id=data["book_id"], student_id=data["student_id"])
-        else:
-            db.execute("""UPDATE issues SET student_name=:student_name,student_id=:student_id,
-                book_title=:book_title,book_id=:book_id,issue_date=:issue_date,due_date=:due_date,
-                status=:status,manual=:manual,return_date=:return_date,
-                fine_amount=:fine_amount,fine_paid=:fine_paid WHERE issue_id=:uid""",
-                dict(data, uid=uid))
-            audit(db, "issues", uid, "update", fields=[k for k in data if data[k]!=old[k]])
-        result = enrich(fetch(db, uid))
-        if warning:
-            result["warning"] = warning
-        return result
+        return store_issue(db, issue, uid)
+
+
+def store_issue(db: sqlite3.Connection, issue: Issue, uid: int | None = None) -> dict:
+    """Use the caller's transaction for both ordinary loans and demo imports."""
+    old = fetch(db, uid) if uid is not None else {}
+    if old.get("condition"):
+        raise HTTPException(409,"Clear the copy report before changing this loan.")
+    data = issue.model_dump(mode="json")
+    for field in ("student_id", "book_id", "manual", "due_date", "fine_paid"):
+        if field in old and field not in issue.model_fields_set:
+            if field != "due_date" or old["issue_date"] == data["issue_date"]:
+                data[field] = old[field]
+    data["due_date"] = data["due_date"] or str(issue.issue_date + timedelta(days=DAYS))
+    if issue.status == "Overdue":
+        data["manual"] = True
+    for column, field in (("student_id","student_name"),("book_id","book_title")):
+        if old and column not in issue.model_fields_set and data[field] != old[field]:
+            data[column] = None
+    link(db,data,old)
+    warning = allocate(db,old,data)
+    data["return_date"] = None
+    if issue.status == "Returned":
+        data["return_date"] = old.get("return_date") if old.get("status") == "Returned" else now()
+        data["fine_amount"] = (old["fine_amount"] if old.get("status")=="Returned"
+                               else enrich(dict(old))["fine_amount"] if old else 0)
+    else:
+        data["fine_amount"] = enrich(dict(data))["fine_amount"]
+    if uid is None:
+        uid = db.execute("""INSERT INTO issues
+            (student_name,student_id,book_title,book_id,issue_date,due_date,status,manual,return_date,fine_amount,fine_paid)
+            VALUES (:student_name,:student_id,:book_title,:book_id,:issue_date,:due_date,
+                    :status,:manual,:return_date,:fine_amount,:fine_paid)""", data).lastrowid
+        audit(db, "issues", uid, "create", book_id=data["book_id"], student_id=data["student_id"])
+    else:
+        db.execute("""UPDATE issues SET student_name=:student_name,student_id=:student_id,
+            book_title=:book_title,book_id=:book_id,issue_date=:issue_date,due_date=:due_date,
+            status=:status,manual=:manual,return_date=:return_date,
+            fine_amount=:fine_amount,fine_paid=:fine_paid WHERE issue_id=:uid""",
+            dict(data, uid=uid))
+        audit(db, "issues", uid, "update", fields=[k for k in data if data[k]!=old[k]])
+    result = enrich(fetch(db, uid))
+    if warning:
+        result["warning"] = warning
+    return result
 
 
 @router.post("/issues", status_code=201)
@@ -137,6 +144,8 @@ def bulk(batch: Batch) -> list:
     with session(True) as db:
         for uid in dict.fromkeys(batch.ids):
             row = fetch(db, uid, batch.action == "restore")
+            if row["condition"]:
+                raise HTTPException(409,"Resolve the lost or damaged copy before returning or deleting it.")
             target = dict(row)
             if batch.action == "return":
                 target["status"] = "Returned"
@@ -178,6 +187,10 @@ def renew(issue_id: int) -> dict:
     """Extend an active deadline by one policy period, at most twice."""
     with session(True) as db:
         row = fetch(db,issue_id)
+        if row["condition"]:
+            raise HTTPException(409,"Clear the copy report before renewal.")
+        if db.execute("SELECT 1 FROM reservations WHERE book_id=?",(row["book_id"],)).fetchone():
+            raise HTTPException(409,"Another student is waiting for this title.")
         if row["status"]=="Returned" or row["renewal_count"]>=2:
             raise HTTPException(409,"Only open loans with fewer than two renewals can be renewed")
         try:

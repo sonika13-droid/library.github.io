@@ -5,6 +5,7 @@ import zlib
 import streamlit as st
 
 from api_client import get, request, write
+from ui.extras import book_tools, waiting
 from ui.common import goto, history, html, page_number, safe, state, stock, url_id
 
 ID_PATTERN = r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,39}"
@@ -109,12 +110,13 @@ def book_detail(uid: str) -> None:
                                           book["year"]] if v))
         st.caption(f"ID {uid} · ISBN {book['isbn'] or 'unlisted'}")
         with st.container(horizontal=True):
-            st.button("Issue this book", type="primary", disabled=not book["available_copies"],
+            st.button("Issue this book", type="primary", disabled=state.viewer or not book["available_copies"],
                       on_click=goto, args=("Add Loan", "book_id", uid))
-            if st.button("Edit book"):
+            if not state.viewer and st.button("Edit book"):
                 book_editor(book)
-            if st.button("Remove book"):
+            if not state.viewer and st.button("Remove book"):
                 remove(book, True)
+    book_tools(book)
     st.subheader("Full loan history")
     history(rows)
 
@@ -125,11 +127,15 @@ def catalog() -> None:
         return
     with st.container(horizontal=True, vertical_alignment="center"):
         st.subheader("Catalog", width="stretch")
-        if st.button("Import CSV"):
+        if not state.viewer and st.button("Import CSV"):
             import_books()
-        if st.button("Add book", type="primary"):
+        if not state.viewer and st.button("Add book", type="primary"):
             book_editor()
     books = get("/books")
+    queue = get("/reservations")
+    if queue:
+        with st.expander(f"Waitlist · {len(queue)} reservations · {sum(r['ready'] for r in queue)} ready"):
+            waiting(queue)
     if not books:
         st.info("📚 Add the first book or import a catalog CSV to begin.")
         return
@@ -172,11 +178,15 @@ def profile(uid: str) -> None:
     owed = sum(r["fine_amount"] for r in visible if not r["fine_paid"])
     c.metric("Outstanding", f"₹{owed:.2f}", border=True)
     with st.container(horizontal=True):
-        st.button("Issue a book", on_click=goto, args=("Add Loan", "student_id", uid), type="primary")
-        if st.button("Edit student"):
+        st.button("Issue a book", disabled=state.viewer, on_click=goto, args=("Add Loan", "student_id", uid), type="primary")
+        if not state.viewer and st.button("Edit student"):
             student_editor(student)
-        if st.button("Remove student"):
+        if not state.viewer and st.button("Remove student"):
             remove(student, False)
+    queue = get("/reservations", student_id=uid)
+    if queue:
+        st.subheader("Reservations")
+        waiting(queue)
     st.subheader("Current loans")
     history(current, False)
     st.subheader("Reading history · returned books")
@@ -189,7 +199,7 @@ def students() -> None:
         return
     with st.container(horizontal=True, vertical_alignment="center"):
         st.subheader("Students", width="stretch")
-        if st.button("Add student", type="primary"):
+        if not state.viewer and st.button("Add student", type="primary"):
             student_editor()
     q = st.text_input("Find a student", placeholder="Name, ID or department", max_chars=200)
     rows = get("/students", q=q)

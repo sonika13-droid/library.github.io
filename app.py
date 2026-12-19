@@ -5,7 +5,8 @@ from pathlib import Path
 import httpx
 import streamlit as st
 
-from api_client import call, get, read, report
+from ui.extras import desk_mode
+from api_client import DEMO, call, get, read, report
 from ui.common import STATUSES, goto, html, state
 from ui.analytics import dashboard, insights
 from ui.catalog import catalog, students
@@ -104,6 +105,9 @@ with st.sidebar:
         st.error("API offline")
         report(error)
     html('<div class="online">● &nbsp; API connected</div>')
+    if DEMO:
+        st.info("Demo library · separate data")
+    desk_mode()
     global_search()
     st.divider()
     state.filters = filters()
@@ -123,4 +127,7 @@ if state.get("jump", (None,))[0] != state.section:
 for tab, render in zip(tabs, views.values()):
     if tab.open:
         with tab, st.spinner("Loading library…"):
-            render()
+            if state.viewer and state.section == "Add Loan":
+                st.info("Viewer mode is on. Switch to Librarian mode to issue a loan.")
+            else:
+                render()

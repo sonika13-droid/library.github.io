@@ -1,10 +1,12 @@
 """The Streamlit client only talks to the local API."""
 import logging
+import os
 
 import httpx
 import streamlit as st
 
-BASE = "http://127.0.0.1:8000"
+DEMO = os.getenv("LIBRARY_DEMO") == "1"
+BASE = "http://127.0.0.1:8001" if DEMO else "http://127.0.0.1:8000"
 
 
 def call(method: str, path: str, **kwargs) -> httpx.Response:
@@ -24,7 +26,7 @@ def report(exc: httpx.HTTPError) -> None:
         st.error(str(detail))
         st.stop()
     logging.warning("Library API failed: %s", type(exc).__name__)
-    st.error("The library service is unavailable. Check FastAPI on port 8000 and retry.")
+    st.error(f"The library service is unavailable. Check FastAPI at {BASE} and retry.")
     if st.button("Retry"):
         read.clear()
         st.rerun()
@@ -59,6 +61,9 @@ def get(path: str, **params):
 
 def write(method: str, path: str, payload: dict | None, message: str, **kwargs) -> None:
     """Refresh every dependent view after a confirmed write."""
+    if st.session_state.get("viewer", False):
+        st.warning("Switch to Librarian mode before editing.")
+        st.stop()
     if payload is not None:
         kwargs["json"] = payload
     response = request(method, path, **kwargs)
@@ -69,6 +74,8 @@ def write(method: str, path: str, payload: dict | None, message: str, **kwargs) 
     state.notice = message
     state.warning = warning
     state.revision += 1
-    for key in ("sql_result", "snapshot", "pending_loan", "jump", "csv_preview"):
+    if not path.startswith("/reservations") and not path.endswith("/condition"):
+        state.pop("jump", None)
+    for key in ("sql_result", "snapshot", "pending_loan", "csv_preview"):
         state.pop(key, None)
     st.rerun()

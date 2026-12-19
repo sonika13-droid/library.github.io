@@ -24,7 +24,8 @@ if not 1 <= DAYS <= 3650 or not RATE.is_finite() or not 0 <= RATE <= 100000:
 
 FIELDS = ("issue_id", "student_name", "student_id", "book_title", "book_id",
           "issue_date", "due_date", "status", "days_overdue", "late_fee",
-          "return_date", "deleted_at", "manual", "renewal_count", "fine_amount", "fine_paid")
+          "return_date", "deleted_at", "manual", "renewal_count", "fine_amount", "fine_paid",
+          "condition", "replacement_cost")
 
 
 class Filters(BaseModel):
@@ -157,6 +158,8 @@ def catalog_delete(db: sqlite3.Connection, table: str, uid: str) -> None:
     get_record(db,table,uid)
     if db.execute(f"SELECT 1 FROM issues WHERE {column}=? LIMIT 1",(uid,)).fetchone():
         raise HTTPException(409,"Loan history references this record, including deleted loans")
+    if db.execute(f"SELECT 1 FROM reservations WHERE {column}=? LIMIT 1",(uid,)).fetchone():
+        raise HTTPException(409,"Cancel active reservations before removing this record.")
     db.execute(f"DELETE FROM {table} WHERE {column}=?",(uid,))
     audit(db,table,uid,"delete")
 
@@ -208,6 +211,18 @@ def allocate(db: sqlite3.Connection, old: dict, new: dict) -> str | None:
         title = get_record(db,"books",current)["title"].casefold()
         if any(r[0].casefold()==title for r in others):
             warning = "This student already holds this title."
+    if current and (previous != current or old.get("student_id") != new["student_id"]):
+        # Preserve one available copy for each reader at the head of the queue.
+        capacity = get_record(db,"books",current)["available_copies"] + int(previous == current)
+        queue = db.execute("""SELECT reservation_id,student_id FROM reservations
+                            WHERE book_id=? ORDER BY reservation_id""",(current,)).fetchall()
+        eligible = {r["student_id"]: r["reservation_id"] for r in queue[:capacity]}
+        if new["student_id"] in eligible:
+            reservation = eligible[new["student_id"]]
+            db.execute("DELETE FROM reservations WHERE reservation_id=?",(reservation,))
+            audit(db,"reservations",reservation,"fulfilled",book_id=current,student_id=new["student_id"])
+        elif queue and len(queue)>=capacity:
+            raise HTTPException(409,"Copies are reserved for the next readers on the waitlist.")
     if previous != current:
         if previous:
             db.execute("UPDATE books SET available_copies=available_copies+1 WHERE book_id=?",(previous,))

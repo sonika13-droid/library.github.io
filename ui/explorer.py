@@ -53,7 +53,7 @@ def snapshots() -> None:
             timestamp, data = state.snapshot
             st.download_button("Download backup", data, f"library-{timestamp:%Y%m%d-%H%M%S}.db",
                                "application/octet-stream", on_click="ignore")
-        upload = st.file_uploader("Restore a version 3 snapshot · up to 50 MB", type="db", max_upload_size=50,
+        upload = st.file_uploader("Restore a version 3 or 4 snapshot · up to 50 MB", type="db", max_upload_size=50,
                                   key=f"restore_file_{state.revision}")
         if upload:
             if upload.size > 50_000_000:
@@ -106,7 +106,8 @@ def explorer() -> None:
     st.download_button("Download full table CSV", get(f"/export/{table}.csv"), f"{table}.csv",
                        "text/csv", on_click="ignore")
     console()
-    snapshots()
+    if not state.viewer:
+        snapshots()
 
 
 def safe_value(value) -> str:

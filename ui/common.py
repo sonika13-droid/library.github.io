@@ -73,6 +73,8 @@ def history(rows: list, show_student: bool = True) -> None:
         end = ("Returned " + short_date(row["return_date"]) if row["return_date"]
                else "Due " + short_date(row["due_date"]))
         flag = " · Deleted" if row["deleted_at"] else ""
+        if row.get("condition"):
+            flag += " " + badge(row["condition"]) + f" · ₹{row['replacement_cost']:.2f} estimate"
         amount = f"₹{row['fine_amount']:.2f}" + (" paid" if row["fine_paid"] else "")
         html(f"""<div class="line"><div><b>{safe(label)}</b> · #{row['issue_id']}{flag}
         <div class="muted">{short_date(row['issue_date'])} · {end} · {amount}</div></div>

@@ -7,7 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from datetime import date, datetime
 from fastapi import APIRouter, HTTPException, Query, Response, UploadFile
-from database import TABLES, audit, session
+from database import SCHEMA, BASE_TABLES, TABLES, audit, session
+from routers.extras import Reservation
 from models import Book, Console, Issue, Student
 from services import enrich, export, matches
 
@@ -133,6 +134,9 @@ def validate_record(name: str, row: dict) -> None:
         Book.model_validate({k:row[k] for k in Book.model_fields})
     elif name=="students":
         Student.model_validate(row)
+    elif name=="reservations":
+        Reservation(book_id=row["book_id"],student_id=row["student_id"])
+        datetime.fromisoformat(row["created_at"])
     elif name=="issues":
         Issue.model_validate({k:row[k] for k in Issue.model_fields})
         date.fromisoformat(row["due_date"])
@@ -143,7 +147,7 @@ def validate_record(name: str, row: dict) -> None:
 
 @router.post("/admin/restore")
 def restore(file: UploadFile) -> dict:
-    """Copy data only, never SQL objects, from a checked v3 backup. Roll back on failure."""
+    """Copy data only, never SQL objects, from a checked v3 or v4 backup. Roll back on failure."""
     data = file.file.read(50_000_001)
     if len(data)>50_000_000 or not data.startswith(b"SQLite format 3\x00"):
         raise HTTPException(422,"Expected a SQLite backup up to 50 MB")
@@ -158,17 +162,27 @@ def restore(file: UploadFile) -> dict:
                 src.set_progress_handler(lambda:int(time.monotonic()>deadline),1000)
                 sql = """SELECT name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'
                          ORDER BY name"""
-                if (src.execute("PRAGMA user_version").fetchone()[0]!=3 or
-                    src.execute(sql).fetchall()!=db.execute(sql).fetchall() or
+                version = src.execute("PRAGMA user_version").fetchone()[0]
+                expected = db.execute(sql).fetchall()
+                if version == 3:
+                    with closing(sqlite3.connect(":memory:")) as baseline:
+                        baseline.row_factory = sqlite3.Row
+                        baseline.executescript(SCHEMA)
+                        expected = baseline.execute(sql).fetchall()
+                if (version not in (3,4) or
+                    src.execute(sql).fetchall()!=expected or
                     src.execute("PRAGMA quick_check").fetchone()[0]!="ok"):
                     raise ValueError("Incompatible snapshot")
                 for name in reversed(TABLES):
                     db.execute(f"DELETE FROM {name}")
-                for name in TABLES:
+                for name in (BASE_TABLES if version==3 else TABLES):
                     for row in src.execute(f"SELECT * FROM {name}"):
-                        validate_record(name,dict(row))
+                        row = dict(row)
+                        if version==3 and name=="issues":
+                            row.update(condition=None,replacement_cost=0)
+                        validate_record(name,row)
                         marks = ",".join("?" for _ in row)
-                        db.execute(f"INSERT INTO {name} VALUES({marks})",tuple(row))
+                        db.execute(f"INSERT INTO {name} VALUES({marks})",tuple(row.values()))
                 if db.execute("""SELECT 1 FROM books b WHERE total_copies-available_copies !=
                     (SELECT count(*) FROM issues i WHERE i.book_id=b.book_id
                     AND status!='Returned' AND deleted_at IS NULL) LIMIT 1""").fetchone():
@@ -176,4 +190,4 @@ def restore(file: UploadFile) -> dict:
                 audit(db,"database","library.db","restore",bytes=len(data))
         return {"restored":True}
     except (ValueError,TypeError,sqlite3.Error) as exc:
-        raise HTTPException(422,"Invalid or incompatible version 3 backup. Nothing changed.") from exc
+        raise HTTPException(422,"Invalid or incompatible version 3 or 4 backup. Nothing changed.") from exc

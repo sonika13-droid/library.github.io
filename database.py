@@ -11,7 +11,21 @@ from uuid import uuid4
 from services import DAYS
 
 SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf8")
-TABLES = ("books", "students", "issues", "audit_log")
+BASE_TABLES = ("books", "students", "issues", "audit_log")
+TABLES = (*BASE_TABLES, "reservations")
+UPGRADE = Path(__file__).with_name("schema_v4.sql").read_text(encoding="utf8")
+
+
+def upgrade(db: sqlite3.Connection) -> None:
+    """Add copy condition fields only when absent, preserving older issue rows."""
+    db.execute("BEGIN IMMEDIATE")
+    existing = {r[1] for r in db.execute("PRAGMA table_info(issues)")}
+    for statement in UPGRADE.split(";"):
+        sql = statement.strip()
+        if not sql or (sql.startswith("ALTER TABLE") and sql.split()[5] in existing):
+            continue
+        db.execute(sql)
+    db.commit()
 
 
 def now() -> str:
@@ -26,7 +40,7 @@ def audit(db: sqlite3.Connection, entity: str, key: str | int, action: str, **de
 def migrate(db: sqlite3.Connection) -> None:
     """Rebuild only legacy schemas. Roll back on any inconsistency."""
     db.execute("BEGIN IMMEDIATE")
-    if db.execute("PRAGMA user_version").fetchone()[0] == 3:
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 3:
         db.commit()
         return
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -100,10 +114,12 @@ def connection(path: Path, write: bool = False) -> Iterator[sqlite3.Connection]:
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("PRAGMA journal_mode=WAL")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version > 3:
+        if version > 4:
             raise ValueError("Database version is newer than this application")
         if version < 3:
             migrate(db)
+        if version < 4:
+            upgrade(db)
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield db
 

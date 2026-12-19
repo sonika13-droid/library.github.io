@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import streamlit as st
 
 from api_client import get, page, write
+from ui.extras import copy_status, incident
 from ui.analytics import empty, printable
 from ui.common import badge, goto, html, safe, short_date, state, stock, url_id
 
@@ -113,7 +114,9 @@ def detail(r: dict) -> None:
     · {r['days_overdue']} days overdue · ₹{r['fine_amount']:.2f}""")
     if r["return_date"]:
         st.caption("Returned " + r["return_date"])
-    editor(r)
+    copy_status(r)
+    if not state.viewer and not r["condition"]:
+        editor(r)
 
 
 @st.dialog("Move to Recently deleted?")
@@ -130,7 +133,7 @@ def loan_line(r: dict, deleted: bool) -> bool:
     uid = r["issue_id"]
     with st.container(border=True):
         box, info, dates, status = st.columns([.5, 3, 2, 1.6], vertical_alignment="center")
-        selected = box.checkbox(f"Select {uid}", key=f"pick{state.revision}_{uid}",
+        selected = not state.viewer and not r["condition"] and box.checkbox(f"Select {uid}", key=f"pick{state.revision}_{uid}",
                                 label_visibility="collapsed")
         with info:
             html(f"""<div class="record"><b>{safe(r['book_title'])}</b> · #{uid}<br>
@@ -138,6 +141,7 @@ def loan_line(r: dict, deleted: bool) -> bool:
         dates.caption(f"Issued {short_date(r['issue_date'])}  \nDue {short_date(r['due_date'])}")
         with status:
             html(badge(r["status"]))
+            copy_status(r)
             if r["status"] == "Overdue" or r["fine_amount"]:
                 late = f"{r['days_overdue']}d late · " if r["status"] == "Overdue" else ""
                 st.caption(f"{late}₹{r['fine_amount']:.2f}" +
@@ -145,12 +149,18 @@ def loan_line(r: dict, deleted: bool) -> bool:
         with st.container(horizontal=True, horizontal_alignment="right"):
             if deleted:
                 st.caption("Deleted " + short_date(r["deleted_at"]))
-                if st.button("Restore", key=f"restore{uid}"):
+                if not state.viewer and st.button("Restore", key=f"restore{uid}"):
                     write("POST", f"/issues/{uid}/restore", {}, "Loan restored")
             else:
                 if st.button("Details", key=f"open{uid}"):
                     detail(r)
+                if state.viewer:
+                    return False
                 if r["status"] != "Returned":
+                    if st.button("Review report" if r["condition"] else "Report copy", key=f"report{uid}"):
+                        incident(r)
+                    if r["condition"]:
+                        return False
                     if st.button("Renew", key=f"renew{uid}", disabled=r["renewal_count"] >= 2,
                                  help=f"{r['renewal_count']} of 2 renewals used"):
                         write("POST", f"/issues/{uid}/renew", {}, "Loan renewed")
@@ -196,9 +206,12 @@ def register() -> None:
     if not deleted:
         c.download_button("Printable summary", printable(get("/stats", **state.filters)),
                           "summary.html", "text/html", on_click="ignore")
-    st.caption("Select loans on this page to act on them together.")
+    if not state.viewer:
+        st.caption("Select loans on this page to act on them together.")
     controls = st.container(horizontal=True)
     selected = [r for r in rows if loan_line(r, deleted)]
+    if state.viewer:
+        return
     ids = [r["issue_id"] for r in selected]
     with controls:
         if not deleted and st.button("Mark selected returned", disabled=not ids):

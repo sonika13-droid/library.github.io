@@ -151,7 +151,14 @@ def dashboard() -> None:
         panel("Due soon", data["due_soon"])
     with b:
         panel("Overdue now", late, True)
-    reminders(rows)
+    reports = [r for r in rows if r.get("condition")]
+    if reports:
+        with st.expander(f"Lost or damaged · {len(reports)} open reports"):
+            for r in reports:
+                st.text(f"{r['condition']} · {r['book_title']} · {r['student_name']} · ₹{r['replacement_cost']:.2f}")
+                st.button("Review loan", key=f"incident_{r['issue_id']}", on_click=goto,
+                          args=("Register", "issue_id", r["issue_id"]))
+    reminders([r for r in rows if not r.get("condition")])
     distribution(data)
 
 

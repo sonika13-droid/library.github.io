@@ -94,7 +94,8 @@ class FoundationTests(unittest.TestCase):
     def test_explorer(self):
         self.catalog()
         c = self.client
-        self.assertEqual(len(c.get("/admin/tables").json()),4)
+        self.assertEqual({r["name"] for r in c.get("/admin/tables").json()},
+                         {"issues", "books", "students", "audit_log", "reservations"})
         self.assertEqual(c.get("/admin/table/books").headers["X-Total-Count"],"1")
         self.assertEqual(c.get("/admin/table/unknown").status_code,404)
         self.assertIn("Foundation",c.get("/export/books.csv").text)
