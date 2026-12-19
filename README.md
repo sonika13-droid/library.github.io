@@ -2,7 +2,9 @@
 
 [![Python tests](https://github.com/sonika13-droid/library.github.io/actions/workflows/tests.yml/badge.svg)](https://github.com/sonika13-droid/library.github.io/actions/workflows/tests.yml)
 
-A local circulation desk for college libraries. Track copies, issue and renew loans, manage a waitlist and review outstanding fines. The original static GitHub Pages site is separate from the Python application.
+[Explore the reading room](https://sonika13-droid.github.io/library.github.io/docs/) · [Visual QA](VISUAL-QA.md) · [Dark theme](screenshots/dark.png)
+
+A local circulation desk for college libraries. Track copies, issue and renew loans, manage a waitlist and review outstanding fines. The public showcase uses demo screenshots. The original site remains available in [library.html](library.html).
 
 [Demo](http://127.0.0.1:8502) · [Working library](http://127.0.0.1:8501) · [Manual test checklist](CHECKLIST.md) · [Known limitations](#known-limitations)
 
@@ -58,7 +60,7 @@ For a manual demo, set `$env:LIBRARY_DEMO="1"` in both terminals, use ports 8001
 | [Insights](screenshots/insights.png) | Compare daily or weekly activity, genres, departments, status distribution, leading titles and weekday patterns. Download a printable HTML summary. |
 | [Activity Log](screenshots/activity.png) | Inspect changes in reverse chronological order with UTC timestamps. |
 
-Global search opens a book, student or loan. Sidebar filters apply to Dashboard, Register and Insights. Save custom filters for the current browser session. Use Streamlit settings to switch themes.
+Global search opens a book, student or loan. Sidebar filters apply to Dashboard, Register and Insights. Save custom filters for the current browser session. Open Settings in the sidebar to choose Auto, Light or Dark, motion and font size. In Register, open Actions for an individual loan. In Add Loan, continue through Student, Book, Dates and Confirm before saving.
 
 ## Five-minute demonstration
 
@@ -215,3 +217,13 @@ OpenAI Codex helped interpret the course brief, implement features and generate 
 | Redesign the interface with eight views | Corrected a duplicate HTTP timeout argument and checked actual tab navigation in Chrome using temporary records. |
 | Add repeatable sample data and optional extras | Isolated demo ports and storage, verified repeat seeding, and tested waitlist priority, QR display and copy recovery. |
 | Verify and document the final project | Added eight integration tests, ran all 45 offline and checked the API reference against the generated OpenAPI paths. |
+
+## Design system
+
+The reading room uses cream (#F6F0E4), parchment (#EBE0CB), sand (#D9C7A3), terracotta (#C2603A), clay (#A0452A), umber (#3B2A20) and bark (#6B5444). Ochre (#D49A2A), moss (#5E6B3A) and brick (#9E3B2E) pair with text for loan status. Olive (#8A8F4E) adds botanical detail. The dark palette uses espresso surfaces (#1E1612 and #2A1F18) with warm ivory (#EFE5D2).
+
+Fraunces sets headings, DM Sans handles the interface and JetBrains Mono distinguishes numbers and IDs. Spacing follows 4, 8, 12, 16, 24 and 32 px steps with fluid gaps. Cards use 16–24 px corners and brown shadows.
+
+[ui/theme.py](ui/theme.py) provides the hero, KPI cards, pills, covers, progress rings, skeleton and empty state. Add a helper there, escape all supplied strings and style a named class in [assets/theme.css](assets/theme.css). Use native Streamlit controls for actions. Add the reveal class for the observer in [assets/motion.js](assets/motion.js), keep the content visible without JavaScript, and check keyboard focus, both themes and reduced motion.
+
+The [static showcase](docs/index.html) uses the same assets and demo screenshots. Publish the repository root via GitHub Pages so its relative links resolve. The public site does not launch Python or connect to private records.

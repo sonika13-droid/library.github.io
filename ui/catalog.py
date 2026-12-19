@@ -1,6 +1,6 @@
 """Book and reader management. All mutations use the local HTTP client."""
 import re
-import zlib
+from ui.theme import book_card, empty_state
 
 import streamlit as st
 
@@ -137,12 +137,13 @@ def catalog() -> None:
         with st.expander(f"Waitlist · {len(queue)} reservations · {sum(r['ready'] for r in queue)} ready"):
             waiting(queue)
     if not books:
-        st.info("📚 Add the first book or import a catalog CSV to begin.")
+        empty_state("Add the first book or import a catalog CSV to begin.")
         return
-    a, b, c = st.columns([2, 1, 1], vertical_alignment="bottom")
+    a, c = st.columns([3, 1], vertical_alignment="bottom")
     q = a.text_input("Find a book", placeholder="Title, author or ISBN", max_chars=200)
-    genre = b.selectbox("Category", ["", *sorted({r["category"] for r in books})],
-                        format_func=lambda s: s or "All categories")
+    genre = st.pills("Genre", ["All", *sorted({r["category"] for r in books})],
+                     default="All", required=True, label_visibility="collapsed")
+    genre = "" if genre == "All" else genre
     available = c.toggle("Available only")
     rows = get("/books/search", q=q, category=genre, available_only=available)
     if not rows:
@@ -152,11 +153,11 @@ def catalog() -> None:
     for start in range(offset, min(offset + 9, len(rows)), 3):
         for col, book in zip(st.columns(3), rows[start:start+3]):
             uid = book["book_id"]
-            color = zlib.crc32(book["title"].encode()) % 6
-            with col.container(border=True):
-                html(f"""<div class="cover c{color}"><small>{safe(book['category'])}</small>
-                <strong>{safe(book['title'])}</strong><span>{safe(book['author'] or 'Author unlisted')}</span></div>""")
+            with col.container(border=True, key="volume_"+str(start)+"_"+str(rows.index(book))):
+                html(book_card(book))
                 html(stock(book))
+                st.button("Issue this book",key="lend_"+uid,disabled=state.viewer or not book["available_copies"],
+                          on_click=goto,args=("Add Loan","book_id",uid),width="stretch",type="primary")
                 st.button("View book", key="view_" + uid, width="stretch",
                           on_click=goto, args=("Catalog", "book_id", uid))
 

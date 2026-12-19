@@ -5,6 +5,7 @@ from datetime import date, timedelta
 import altair as alt
 import streamlit as st
 
+from ui.theme import kpi_card, ring, empty_state
 from api_client import get
 from ui.common import COLORS, STATUSES, goto, html, safe, short_date, state
 
@@ -14,8 +15,8 @@ def printable(data: dict) -> str:
                      for t in data["top_titles"])
     counts = " · ".join(f"{safe(k)} {v}" for k, v in data["counts"].items())
     return f"""<!doctype html><meta charset="utf-8"><title>Loan summary</title>
-    <style>body{{font:16px system-ui;margin:8%;color:#232045}}table{{width:100%}}
-    td,th{{text-align:left;border-bottom:1px solid #ccc;padding:10px}}
+    <style>body{{font:16px system-ui;margin:8%;color:#3b2a20}}table{{width:100%}}
+    td,th{{text-align:left;border-bottom:1px solid #d9c7a3;padding:10px}}
     @media print{{button{{display:none}}}}</style><button onclick="print()">Print</button>
     <h1>Library Book Issue Tracker</h1>{date.today()} · {safe(state.filters or 'All loans')}
     <h2>{data['total']} issues</h2>{counts}<p>Fines owed ₹{data['fines_owed']:.2f}</p>
@@ -28,30 +29,28 @@ def clear() -> None:
 
 def empty() -> None:
     if state.filters:
-        st.info("No loans match this selection. Try a wider date range.")
+        empty_state("No loans match this selection. Try a wider date range.")
         st.button("Show all loans", on_click=clear)
     else:
-        st.info("📚 Your register is empty. Add a book and a student to start lending.")
+        empty_state("Your register is empty. Add a book and a student to start lending.")
         st.button("Browse catalog", on_click=goto, args=("Catalog",), type="primary")
 
 
 def cards(data: dict) -> None:
     values = [data["total"], *(data["counts"][s] for s in STATUSES), data["fines_owed"]]
-    for col, label, tone, icon, value in zip(
-        st.columns(5), ["Total", *STATUSES, "Fines owed"], ["#8875e8", *COLORS, "#d99623"],
-        ["▤", "↗", "✓", "!", "₹"], values
-    ):
-        whole = int(value)
-        prefix = "₹" if label == "Fines owed" else ""
-        suffix = f"{value:.2f}"[-3:] if prefix else ""
-        with col:
-            html(f"""<div class="kpi" style="--tone:{tone};--goal:{whole}">
-            <div class="row"><span>{label}</span><i>{icon}</i></div>
-            <b aria-label="{prefix}{value}">{prefix}<span class="counter">{whole}</span>{suffix}</b></div>""")
+    tiles = [kpi_card(k, values[i], icon, i) for i,(k,icon) in enumerate(zip(
+        ["Total", *STATUSES, "Fines owed"], ["▤","↗","✓","!","₹"]))]
+    html('<div class="kpis">' + "".join(tiles) + '</div>')
 
 
 def show_chart(chart, height=225) -> None:
-    st.altair_chart(chart.properties(height=height).configure_view(stroke=None), width="stretch")
+    ink = "#efe5d2" if state.dark else "#3b2a20"
+    grid = "#594035" if state.dark else "#d9c7a3"
+    themed = (chart.properties(height=height,background="transparent").configure_view(stroke=None)
+              .configure_axis(labelFont="DM Sans",titleFont="DM Sans",labelColor=ink,titleColor=ink,
+                              gridColor=grid,domainColor=grid,tickColor=grid)
+              .configure_legend(labelColor=ink,labelFont="DM Sans",titleColor=ink))
+    st.altair_chart(themed, width="stretch",theme=None)
 
 
 def bars(values: list, tone: str) -> None:
@@ -74,7 +73,7 @@ def distribution(data: dict) -> None:
         show_chart(donut, 215)
     with b.container(border=True):
         st.subheader("Most issued · Top 5")
-        bars([dict(name=r["title"], loans=r["loans"]) for r in data["top_titles"]], "#8977de")
+        bars([dict(name=r["title"], loans=r["loans"]) for r in data["top_titles"]], "#bf623e")
         if len(data["leaders"]) > 1:
             with st.expander("All tied leaders"):
                 st.text(" · ".join(data["leaders"]))
@@ -107,7 +106,7 @@ def panel(title: str, rows: list, late: bool = False) -> None:
                         if late else short_date(r["due_date"])[:6])
                 html(f"""<div class="line"><div><b>{safe(r['book_title'])}</b>
                 <div class="muted">{safe(r['student_name'])}</div></div>
-                <span class="pill {'Overdue' if late else 'Issued'}">{note}</span></div>""")
+                <span class="pill {'Overdue' if late else 'Issued'}">{'' if late else ring(r)}{note}</span></div>""")
 
 
 def reminders(rows: list) -> None:
@@ -190,14 +189,14 @@ def insights() -> None:
                 counts[str(d1 + step)] = counts[str(d2 - step)] = 0
         values = [dict(day=k, loans=v) for k, v in sorted(counts.items())]
         area = alt.Chart(alt.Data(values=values)).mark_area(
-            color="#8775ed", opacity=.35, line=True, point=len(values)<60).encode(
+            color="#b45632", opacity=.35, line=True, point=len(values)<60).encode(
             x=alt.X("day:T", title="Issue date" if unit == "Day" else "Week beginning Monday"),
             y=alt.Y("loans:Q", title="Loans", axis=alt.Axis(tickMinStep=1)),
             tooltip=["day:T", "loans:Q"])
         show_chart(area)
     a, b = st.columns(2)
-    for col, title, key, tone in [(a, "Loans by genre", "genres", "#8775df"),
-                                  (b, "Loans by department", "departments", "#16a380")]:
+    for col, title, key, tone in [(a, "Loans by genre", "genres", "#b45632"),
+                                  (b, "Loans by department", "departments", "#77834b")]:
         with col.container(border=True):
             st.subheader(title)
             bars([dict(name=k, loans=v) for k, v in data[key].items()], tone)
@@ -208,7 +207,7 @@ def insights() -> None:
         chart = alt.Chart(alt.Data(values=values)).mark_rect(cornerRadius=4).encode(
             x=alt.X("month:O", title=None, axis=alt.Axis(labelAngle=-40)),
             y=alt.Y("weekday:N", sort=days, title=None),
-            color=alt.Color("loans:Q", scale=alt.Scale(range=["#e6e3fc", "#5540b4"])),
+            color=alt.Color("loans:Q", scale=alt.Scale(range=["#ebdfc6", "#933923"])),
             tooltip=["weekday:N", "month:O", "loans:Q"])
         show_chart(chart)
     distribution(data)

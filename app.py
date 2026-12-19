@@ -1,6 +1,6 @@
 """Streamlit entry point for the local library desk."""
 from datetime import date, timedelta
-from pathlib import Path
+from ui.theme import inject_css, inject_motion, hero, skeleton
 
 import httpx
 import streamlit as st
@@ -14,7 +14,8 @@ from ui.explorer import activity, explorer
 from ui.loans import add_loan, register
 
 st.set_page_config(page_title="Library Book Issue Tracker", page_icon="📚", layout="wide")
-html("<style>" + Path(__file__).with_name("style.css").read_text(encoding="utf8") + "</style>")
+inject_css()
+inject_motion()
 state.setdefault("revision", 0)
 state.setdefault("form_number", 0)
 state.setdefault("saved", {})
@@ -75,30 +76,23 @@ def global_search() -> None:
     if not term:
         return
     hits = get("/search", q=term)
-    options = []
+    found = False
     for group, tab, field, label in [("books", "Catalog", "book_id", "title"),
                                      ("students", "Students", "student_id", "name"),
                                      ("issues", "Register", "issue_id", "book_title")]:
-        for r in hits[group]:
-            name = r[label] + (" · " + r["student_name"] if group == "issues" else "")
-            options.append((tab, field, r[field], f"{tab} · {name} · {r[field]}"))
-    if options:
-        choice = st.selectbox(f"{len(options)} matches", options, format_func=lambda x: x[3])
-        st.button("Open match", on_click=goto, args=choice[:3], width="stretch")
-    else:
+        if hits[group]:
+            found = True
+            with st.expander(f"{group.title() if group != 'issues' else 'Loans'} · {len(hits[group])}", expanded=True):
+                choice = st.selectbox("Choose " + group, hits[group],
+                    format_func=lambda r: f"{r[label]} · {r[field]}" + (" · " + r["student_name"] if group=="issues" else ""),
+                    label_visibility="collapsed",key="pick_"+group)
+                st.button("Open " + tab, on_click=goto, args=(tab,field,choice[field]),width="stretch")
+    if not found:
         st.caption("No match. Try a shorter spelling.")
 
 
-html(f"""<div class="hero"><div class="brand-icon"><svg viewBox="0 0 48 48" fill="none"
-stroke="currentColor" stroke-width="2.6" stroke-linejoin="round">
-<path d="M24 14Q15 7 4 10V36Q15 33 24 40Q33 33 44 36V10Q33 7 24 14V40"/>
-<path d="M10 17L18 19M10 24L18 26M30 19L38 17M30 26L38 24"/></svg></div>
-<div class="brand"><strong>Library Book Issue Tracker</strong>
-<div>Find a book, issue a loan and keep track of returns.</div></div>
-<time>{today:%A, %d %B %Y}</time></div>""")
-
 with st.sidebar:
-    html('<div class="eyebrow">LIBRARY DESK</div>')
+    html('<div class="eyebrow">❧ &nbsp; LIBRARY DESK</div>')
     try:
         state.policy = call("GET", "/health", timeout=3).json()
     except httpx.HTTPError as error:
@@ -117,17 +111,24 @@ with st.sidebar:
     st.button("Refresh data", on_click=read.clear, icon=":material/refresh:", width="stretch")
 
 if "notice" in state:
-    st.toast(state.pop("notice"), icon="✅")
+    message = state.pop("notice")
+    st.toast(message, icon=":material/check_circle:")
+    html('<div class="success-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M8 20l9 9 15-19" fill="none" stroke="currentColor" stroke-width="4"/></svg>' + '<i></i>'*6 + '</div>')
 warning = state.pop("warning", None)
 if warning:
     st.warning(warning)
+if state.get("section","Dashboard") == "Dashboard":
+    hero()
+else:
+    html('<div class="crumb">❧ &nbsp; Library Book Issue Tracker &nbsp; / &nbsp; ' + state.section + '</div>')
 tabs = st.tabs(list(views), key="section", on_change="rerun")
 if state.get("jump", (None,))[0] != state.section:
     state.pop("jump", None)
 for tab, render in zip(tabs, views.values()):
     if tab.open:
-        with tab, st.spinner("Loading library…"):
+        with tab, skeleton():
             if state.viewer and state.section == "Add Loan":
                 st.info("Viewer mode is on. Switch to Librarian mode to issue a loan.")
             else:
                 render()
+html('<footer>❧ &nbsp; Library Book Issue Tracker &nbsp; · &nbsp; v4.0</footer>')

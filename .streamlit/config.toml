@@ -5,18 +5,26 @@ headless = true
 [browser]
 gatherUsageStats = false
 
+[client]
+toolbarMode = "minimal"
+
 [theme]
 baseRadius = "large"
-buttonRadius = "medium"
+buttonRadius = "full"
+font = "sans serif"
+headingFont = "serif"
+showWidgetBorder = true
 
 [theme.light]
-primaryColor = "#5945bd"
-backgroundColor = "#f7f7fb"
-secondaryBackgroundColor = "#ffffff"
-textColor = "#22203f"
+primaryColor = "#A0452A"
+backgroundColor = "#F6F0E4"
+secondaryBackgroundColor = "#EBE0CB"
+textColor = "#3B2A20"
+borderColor = "#D9C7A3"
 
 [theme.dark]
-primaryColor = "#aa99ff"
-backgroundColor = "#121324"
-secondaryBackgroundColor = "#1e2038"
-textColor = "#f1efff"
+primaryColor = "#E49A72"
+backgroundColor = "#1E1612"
+secondaryBackgroundColor = "#2A1F18"
+textColor = "#EFE5D2"
+borderColor = "#725845"

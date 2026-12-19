@@ -4,10 +4,11 @@ from html import escape
 from urllib.parse import quote
 
 import streamlit as st
+from ui.theme import status_pill
 
 state = st.session_state
 STATUSES = ["Issued", "Returned", "Overdue"]
-COLORS = ["#4385db", "#16a380", "#e35d6f"]
+COLORS = ["#d49a2a", "#657741", "#aa4534"]
 
 
 def url_id(value: str) -> str:
@@ -23,8 +24,7 @@ def safe(value) -> str:
 
 
 def badge(status: str) -> str:
-    tone = status if status in STATUSES else "Lost"
-    return f'<span class="pill {tone}">{safe(status)}</span>'
+    return status_pill(status)
 
 
 def stock(book: dict) -> str:

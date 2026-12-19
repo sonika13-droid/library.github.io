@@ -44,7 +44,18 @@ def editor(row: dict | None = None) -> None:
         return
     initial = row or state.get("pending_loan", {})
     prefix = f"edit_{initial.get('issue_id',0)}_{state.form_number}_{state.revision}_"
-    a, b = st.columns(2)
+    step_key = prefix+"stage"
+    step = state.setdefault(step_key, 0)
+    if not row:
+        labels = ["Student", "Book", "Dates", "Confirm"]
+        html('<div class="steps">' + "".join(
+            f'<span class="{"on" if n == step else "done" if n < step else ""}">{n+1} · {text}</span>'
+            for n,text in enumerate(labels)) + '</div>')
+    def zone(n):
+        if row:
+            return st.container()
+        return st.container(key="zone_"+str(n)+("_visible" if step==n else "_hidden"))
+    a,b = zone(0), zone(1)
     sid = initial.get("student_id")
     bid = initial.get("book_id")
     student = a.selectbox("Student", list(people), index=list(people).index(sid) if sid in people else None,
@@ -64,7 +75,8 @@ def editor(row: dict | None = None) -> None:
         if any(r["book_title"].casefold() == books[book]["title"].casefold()
                and r["issue_id"] != initial.get("issue_id") for r in active):
             st.warning("This reader already has a copy of the same title.")
-    a, b = st.columns(2)
+    dates = zone(2)
+    a,b = dates.columns(2)
     day = a.date_input("Issue date", date.fromisoformat(row["issue_date"]) if row else date.today(),
                        min_value=date.min, max_value=date.today(), key=prefix+"day")
     if not day:
@@ -75,13 +87,28 @@ def editor(row: dict | None = None) -> None:
     deadline = b.date_input("Due date", due, min_value=day, max_value=date.max, key=prefix+str(day))
     modes = ["Automatic", "Issued", "Overdue", "Returned"]
     mode = row["status"] if row and (row["manual"] or row["status"] == "Returned") else "Automatic"
-    choice = st.radio("Status", modes, index=modes.index(mode), key=prefix+"choice", horizontal=True)
-    st.caption("Automatic marks a loan overdue the day after its deadline. Issued overrides this rule.")
+    choice = dates.radio("Status", modes, index=modes.index(mode), key=prefix+"choice", horizontal=True)
+    dates.caption("Automatic marks a loan overdue the day after its deadline. Issued overrides this rule.")
     paid = bool(row and row["fine_paid"])
     if row and row["fine_amount"]:
         paid = st.checkbox(f"Fine paid · ₹{row['fine_amount']:.2f}", value=paid, key=prefix+"paid")
     same = row and row["book_id"] == book and row["status"] != "Returned"
-    if book and not books[book]["available_copies"] and not same and choice != "Returned":
+    unavailable = book and not books[book]["available_copies"] and not same and choice != "Returned"
+    if not row:
+        reader = safe(people[student]["name"]) if student else "Choose a student"
+        title = safe(books[book]["title"]) if book else "Choose a title"
+        html(f'<div class="summary"><small>LOAN SUMMARY</small><h3>{title}</h3>{reader} · {choice}'
+             f'<div>{day} → {deadline or "Choose deadline"}</div></div>')
+        if step > 0:
+            st.button("Back", on_click=state.update, kwargs={step_key:step-1})
+        if step < 3:
+            valid = [student, book, deadline][step]
+            st.button("Continue", type="primary", disabled=not valid,
+                      on_click=state.update, kwargs={step_key:step+1})
+            if not valid:
+                st.caption(["Choose a student to continue.","Choose a book to continue.","Select a valid deadline."][step])
+            return
+    if unavailable:
         st.warning("No copies available. Choose another book or record a past return.")
         return
     if st.button("Save changes" if row else "Save loan", type="primary", key=prefix+"save"):
@@ -131,8 +158,8 @@ def confirm(rows: list) -> None:
 
 def loan_line(r: dict, deleted: bool) -> bool:
     uid = r["issue_id"]
-    with st.container(border=True):
-        box, info, dates, status = st.columns([.5, 3, 2, 1.6], vertical_alignment="center")
+    with st.container(key=f"loanrow_{uid}"):
+        box, info, dates, status, menu = st.columns([.5, 3, 2, 1.6, 1.35], vertical_alignment="center")
         selected = not state.viewer and not r["condition"] and box.checkbox(f"Select {uid}", key=f"pick{state.revision}_{uid}",
                                 label_visibility="collapsed")
         with info:
@@ -146,7 +173,7 @@ def loan_line(r: dict, deleted: bool) -> bool:
                 late = f"{r['days_overdue']}d late · " if r["status"] == "Overdue" else ""
                 st.caption(f"{late}₹{r['fine_amount']:.2f}" +
                            (" paid" if r["fine_paid"] else ""))
-        with st.container(horizontal=True, horizontal_alignment="right"):
+        with menu.popover("Actions", key=f"actions{uid}", help=f"Loan {uid} actions"):
             if deleted:
                 st.caption("Deleted " + short_date(r["deleted_at"]))
                 if not state.viewer and st.button("Restore", key=f"restore{uid}"):
@@ -208,12 +235,16 @@ def register() -> None:
                           "summary.html", "text/html", on_click="ignore")
     if not state.viewer:
         st.caption("Select loans on this page to act on them together.")
-    controls = st.container(horizontal=True)
+    controls = st.container(horizontal=True,key="bulkbar")
+    html('<div class="ledger"><span>Student &amp; book</span><span>Loan dates</span><span>Status</span><span>Actions</span></div>')
     selected = [r for r in rows if loan_line(r, deleted)]
     if state.viewer:
         return
+    if not selected:
+        return
     ids = [r["issue_id"] for r in selected]
     with controls:
+        st.write(f"{len(ids)} selected")
         if not deleted and st.button("Mark selected returned", disabled=not ids):
             write("POST", "/bulk", dict(action="return", ids=ids), "Loans returned")
         if st.button("Restore selected" if deleted else "Delete selected", disabled=not ids):
