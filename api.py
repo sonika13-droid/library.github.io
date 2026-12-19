@@ -1,10 +1,11 @@
-"""Local API entry point. Tests can override DB before making requests."""
+"""FastAPI entry point. Bind to loopback with the supplied launcher."""
 import logging
 from pathlib import Path
 from fastapi import FastAPI
-from routers.issues import router
+from routers import issues, books, students, admin
 
 logging.basicConfig(level=logging.INFO)
 DB = Path(__file__).with_name("library.db")
-app = FastAPI(title="Library Book Issue Tracker", version="2.0")
-app.include_router(router)
+app = FastAPI(title="Library Book Issue Tracker", version="3.0")
+for module in (issues, books, students, admin):
+    app.include_router(module.router)
