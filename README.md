@@ -1,137 +1,159 @@
 # Library Book Issue Tracker
 
-A local register for college librarians to track who borrowed a book, when it was issued and whether it has been returned.
+A local circulation desk for issuing books, checking deadlines and recording returns. Search a student's loans, see what is due next and export a filtered register. The existing GitHub Pages website remains separate.
 
-**[Open the tracker](http://127.0.0.1:8501)** · **[Explore the API](http://127.0.0.1:8000/docs)**
+[Dashboard](http://127.0.0.1:8501) · [API documentation](http://127.0.0.1:8000/docs) · [Health](http://127.0.0.1:8000/health) · [Test checklist](CHECKLIST.md)
 
-Both links work after you start the services below. The GitHub Pages website in this repository is separate from the Python application.
+## Run on Windows
 
-## What you can do
-
-- **Add a loan** with a student name, book title, issue date and status.
-- **Find a record** by student or title, then filter by status.
-- **Update a loan** to record a return, mark it overdue or correct a mistake.
-- **Review circulation** using the total, most issued titles and counts for Issued, Returned and Overdue.
-- **Delete an incorrect entry** after reviewing the student and title in the confirmation dialog.
-
-## Run locally on Windows
-
-Use PowerShell with Git and Python 3.13 installed. The application uses Python's built-in SQLite library and requires SQLite 3.35 or newer.
-
-### 1. Set up the project once
-
-If you already have the repository, open PowerShell in its root folder and skip the first two commands. If the virtual environment and dependencies are ready, go straight to step 2.
+Use Python 3.13 with SQLite 3.35 or newer, Git and PowerShell 7. Clone once if you don't already have the project.
 
 ```powershell
 git clone https://github.com/sonika13-droid/library.github.io.git
 Set-Location library.github.io
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### 2. Start FastAPI in terminal 1
+From the repository folder, start both services with one command.
 
 ```powershell
+.\run.ps1
+```
+
+The launcher prepares .venv, installs requirements, checks ports 8000 and 8501, starts both services on 127.0.0.1 and opens the dashboard. Leave that terminal open. Press Ctrl+C there to stop. If a port is busy, check for an existing instance first.
+
+### Manual fallback
+
+If your shell blocks scripts, keep its policy unchanged. Run these commands in one terminal.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m uvicorn api:app --host 127.0.0.1 --port 8000
 ```
 
-Keep this terminal open. Visit [the issue list](http://127.0.0.1:8000/issues) to check the connection. A new database returns `[]`.
-
-### 3. Start Streamlit in terminal 2
-
-Open a second PowerShell window in the same repository folder.
+Open another terminal in the same folder and start Streamlit.
 
 ```powershell
 .\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --server.port 8501
 ```
 
-Open [http://127.0.0.1:8501](http://127.0.0.1:8501). To stop the application, press **Ctrl+C** in each terminal. For later sessions, repeat steps 2 and 3.
+Open [the dashboard](http://127.0.0.1:8501). Use Ctrl+C in each terminal to stop.
 
-## Try a three-loan demonstration
+### Optional demo
 
-In an empty register, select **Add record**, enter each loan with a valid issue date and choose **Save record**.
+In a second terminal with the API running, add 40 synthetic loans to an empty register.
 
-| Student | Book title | Initial status |
-| --- | --- | --- |
-| Asha | Dune | Issued |
-| Mira | The Hobbit | Overdue |
-| Ravi | Dune | Issued |
+```powershell
+.\.venv\Scripts\python.exe seed.py
+```
 
-Under **Manage record**, select Asha's loan, choose **Edit**, change its status to **Returned** and save.
+The script checks active and deleted records before writing. Use `--append` only if you intend to mix in additional sample data. Refresh after 12 seconds. For a clean demonstration use a separate clone with no live services running.
 
-You should see **3 total issues**, **1 Issued**, **1 Returned** and **1 Overdue**. **Dune** leads with two issues. Filter by Overdue to see only Mira's loan. The dashboard still summarizes the entire register.
+## Using the desk
 
-### How the counts work
+| Tab | What you can do |
+| --- | --- |
+| Dashboard | Compare total, issued, returned and overdue counts. See leading titles including ties, books due today through the next three days, a status donut and the five most issued titles. |
+| Register | Search names, titles or IDs, filter by status and issue date, sort by any field and page through results. Open a loan to edit or return it. Select rows on one page to return or soft-delete together. Restore from Recently deleted. |
+| Add Loan | Enter student and book names, optional identifiers, issue date and due date. Use Automatic or choose an explicit status. |
+| Insights | Review loans by issue date, estimated fees and the UTC activity log. Download a printable HTML summary, open it locally and select Print or Save as PDF. |
 
-- Each saved loan counts once, including returned loans. Use **Edit** for returns because **Delete** removes the loan from the history and totals.
-- The librarian marks overdue loans manually. The application stores the issue date and has no automatic due-date calculation.
-- Title matching ignores capitalization. If several titles share the highest count, the dashboard lists all of them.
+Sidebar filters apply to the charts, totals and exports. Activity covers all loans. CSV includes every matching row across pages. Returned loans still count toward total circulation. Deleted loans leave active totals until restored. The Streamlit menu lets you switch between light and dark themes.
 
-## Architecture
+## Screenshots
 
-`Streamlit (app.py) → HTTPX → FastAPI (api.py) → SQLite (library.db)`
+Captured in a temporary register with 43 synthetic loans. Your counts will reflect your own records.
 
-Streamlit displays the register and calculates summaries from the API response. FastAPI handles validation and all database operations. It creates `library.db` and the `issues` table on first database access.
+![Dashboard showing issue totals, due dates and charts](screenshots/dashboard.png)
 
-| Column | SQLite type | Rule |
-| --- | --- | --- |
-| `issue_id` | INTEGER | Automatically generated primary key |
-| `student_name` | TEXT | Required, up to 100 characters |
-| `book_title` | TEXT | Required, up to 200 characters |
-| `issue_date` | TEXT | Valid date in YYYY-MM-DD format, today or earlier |
-| `status` | TEXT | Issued, Returned or Overdue |
+[Register](screenshots/register.png) · [Add Loan](screenshots/add.png) · [Insights](screenshots/insights.png)
 
-The API trims surrounding spaces and rejects blank names and titles. Each loan has its own ID, even when a student borrows the same title again.
+## Lending policy
+
+The default loan period is 14 calendar days. Each overdue day costs an estimated ₹2.00. To change either setting, set environment variables in the launch terminal before starting the API.
+
+```powershell
+$env:LOAN_DAYS = "21"
+$env:DAILY_FEE = "1.50"
+.\run.ps1
+```
+
+The period applies to new default due dates and missing dates during migration. Existing due dates stay fixed. An automatic loan becomes overdue the day after its deadline, based on the API computer's calendar. Explicit Issued suppresses automatic detection. Explicit Overdue flags a loan even before its deadline, with zero fee until it is late. Returning a loan records UTC time and removes its active fee estimate. The app does not collect payments.
+
+IDs accept 1–40 characters beginning with an ASCII letter or digit, followed by letters, digits, dots, underscores, slashes or hyphens. Book ID accepts an ISBN as an identifier without verifying its checksum.
+
+## Architecture and storage
+
+`Streamlit → HTTPX → FastAPI → SQLite`
+
+- `app.py`, `style.css` and `.streamlit/config.toml` define the four views and visual theme.
+- `api_client.py` handles loopback requests, retry messages and a 12-second read cache cleared on UI writes.
+- `api.py` mounts `routers/issues.py`. Validation lives in `models.py`, circulation rules and CSV generation in `services.py`, transactions and migration in `database.py`.
+- FastAPI creates `library.db` on first use. The original fields are issue_id, student_name, book_title, issue_date and status. Migration adds student_id, book_id, due_date, return_date, deleted_at and manual. Legacy returns with unknown timestamps stay blank.
+- SQLite uses WAL, indexes on student_name, book_title and status, and an activity table. User values are bound parameters. Bulk changes and audit events commit together.
+- This is a local, single-desk application without authentication. Keep it on loopback. Stop services before backing up the database and any accompanying WAL files. Keep backups, downloaded files and the database private. Soft-deleted data remains recoverable.
+- Pagination takes place on the API server. Date and deletion filters run in SQLite. Fuzzy matching, computed status and sorting run in Python over candidate rows, so this targets local registers.
 
 ## REST API
 
-Use [Swagger UI](http://127.0.0.1:8000/docs) to try requests against your local database.
+Base URL is `http://127.0.0.1:8000`. Use [Swagger UI](http://127.0.0.1:8000/docs) to explore the schema. Writes there affect your local records.
 
-| Method | Path | Action | Success |
-| --- | --- | --- | --- |
-| GET | `/issues` | List loans, newest issue date first | 200 |
-| GET | `/issues/{issue_id}` | Read one loan | 200 |
-| POST | `/issues` | Create a loan | 201 |
-| PUT | `/issues/{issue_id}` | Replace all four editable fields | 200 |
-| DELETE | `/issues/{issue_id}` | Permanently remove a loan | 204 |
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | /health | Database connectivity, policy and sortable fields |
+| GET | /issues | 200, list plus X-Total-Count before pagination |
+| POST | /issues | 201, new loan |
+| GET | /issues/{id} | 200, active loan |
+| PUT | /issues/{id} | 200, updated loan |
+| DELETE | /issues/{id} | 204, soft-deleted loan |
+| POST | /issues/{id}/return | 200, returned loan with timestamp |
+| POST | /issues/{id}/restore | 200, restored loan |
+| GET | /stats | Counts, leaders, top five, daily volumes, upcoming loans and estimated fees |
+| GET | /issues/export | UTF-8 CSV for the entire filtered selection |
+| POST | /bulk | Apply return, delete or restore to an array of 1–100 IDs atomically |
+| GET | /activity | Events newest first with limit and offset |
 
-Example request body for POST or PUT
+List, stats and CSV accept `q`, `status`, inclusive `start` and `end` issue dates, `deleted`, `sort` and `order`. GET /issues also accepts `limit` (1–500) and `offset` (default 0). Without a limit it retains the full-list response. Example: [first five overdue loans by deadline](http://127.0.0.1:8000/issues?status=Overdue&limit=5&offset=0&sort=due_date&order=asc).
+
+Legacy POST and PUT bodies still work. Supply optional IDs and due_date when needed. Use `status: "Issued"` with `manual: false` for automatic detection or `manual: true` to keep a loan issued past its deadline.
 
 ```json
 {
-  "student_name": "Asha",
+  "student_name": "Asha Rao",
   "book_title": "Dune",
   "issue_date": "2026-11-01",
-  "status": "Returned"
+  "status": "Issued",
+  "student_id": "ST-102",
+  "book_id": "BK-18",
+  "due_date": "2026-11-15",
+  "manual": false
 }
 ```
 
-A missing record returns **404**. Invalid input returns **422**. Changes made through Swagger UI affect the same register used by Streamlit.
+Example bulk request body
 
-## Run the tests
+```json
+{"action":"return","ids":[1,2]}
+```
+
+Unknown or inactive IDs return 404. Invalid dates, identifiers, statuses and pagination parameters return 422.
+
+## Tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest -v
 ```
 
-The four tests in `test_api.py` cover the loan lifecycle, missing IDs, invalid input and repeated titles. They use temporary databases and can run with both services stopped.
-
-## Troubleshooting and data care
-
-| Symptom | What to check |
-| --- | --- |
-| The tracker shows a request error | Open [the issue list](http://127.0.0.1:8000/issues). If it fails, start FastAPI on port 8000 and refresh Streamlit. |
-| Python reports a missing module | Install `requirements.txt` using the virtual environment command in step 1. |
-| A port is already in use | Check whether the corresponding local link already works before starting another instance. |
-| A loan appears to be missing | Clear the search field and set **Filter by status** to **All**. |
-
-Keep both services on localhost because the application has no login or access controls. Git ignores the database. To back up records, stop FastAPI and copy `library.db` to a private location before restarting.
+The 4 original tests and 18 upgrade tests run against temporary databases. No live API is required. The FastAPI test client may issue a deprecation warning for HTTPX with the pinned versions.
 
 ## AI-assisted development log
 
-OpenAI Codex helped translate the assessment into a database schema, REST endpoints, Streamlit forms and automated tests. The original request included “Library Book Issue Tracker” and “use sqllite finish the report and the project”. The course instructions required API-only database access and full CRUD support.
+OpenAI Codex helped interpret the assessment, implement the modules, generate regression tests and check browser output. The original brief asked for a Library Book Issue Tracker using SQLite. The upgrade prompt required “keep all existing endpoints backward compatible” and “ONLY FastAPI touches the database”.
 
-| Issue observed | Resolution | Verification |
-| --- | --- | --- |
-| The first test run could not import FastAPI while installation was incomplete. | Install the runtime dependencies separately in the virtual environment. | All four API tests passed. |
-| The first browser capture showed the counters before the register finished loading. | Allow more time for the interface to render and repeat the demonstration. | The register, record controls and add form appeared with the expected totals. |
+| Observation | Change and verification |
+| --- | --- |
+| The initial test run preceded dependency installation. | Installed the runtime packages in the project environment and reran the original suite. |
+| An early browser capture ran before the table appeared. | Allowed the register to finish loading before collecting evidence. |
+| Legacy clients send four fields. | Kept optional fields and unpaginated reads compatible. Tested legacy updates and migration. |
+| The first automated tab check captured the dashboard repeatedly. | Targeted actual tab controls, then checked all four views with synthetic loans. |
+| Windows PowerShell blocked the launcher on the development machine. | Verified PowerShell 7 and added manual commands that require no policy changes. |
